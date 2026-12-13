@@ -95,12 +95,10 @@ PRs here auto-merge once reviewed + green, with no manual merge step. This autom
 `AGENTS.md` Rule 5 (merge on green) via repo settings + workflows; it is not a contradiction of
 it. Full description: [`docs/agents/auto-land.md`](docs/agents/auto-land.md). Tracked in issue #29.
 
-- **`review/clear`** (`.github/workflows/review-verdict.yml` + `.github/scripts/review-verdict.mjs`)
-  is the binding review gate: an **OpenAI** call (`scripts/lib/llm.mjs`) with a strict rubric.
-  **Fail closed:** any
-  error (missing `OPENAI_API_KEY`, API failure, unparseable response) sets `failure`, never
-  `success`. Codex (`chatgpt-codex-connector[bot]`) also reviews PRs here, but its review is
-  informational — NOT the gate.
+- **`review/clear`** is the binding Codex GitHub review. The trusted base workflow
+  verifies the connector identity, exact commit and completed review with no unresolved
+  findings. Missing or ambiguous evidence blocks merging. Request a fresh Codex review
+  for a new head and rerun Review verdict if it timed out.
 - **`.github/workflows/auto-land.yml`** merges PRs labelled `auto-land` once `Type-check & build`,
   `Link check` and `review/clear` are green (Lighthouse is advisory). **DRY-RUN unless repo var
   `AUTOLAND_LIVE == "true"`.**
@@ -113,3 +111,11 @@ via issue #29 — don't revert it.
 
 This is a separate git repo in the `rarebit-one` org — `cd` here before git ops. Worktree-only
 workflow and signed commits per the workspace `AGENTS.md`.
+
+## Review guidelines
+
+- Flag broken pages, security bugs, build failures and violations of the site rules above.
+- Treat private identifiers, off-brand copy and fabricated metrics as blocking. Field notes
+  may cite our public repos and anonymized private aggregates. Check arithmetic and
+  plausibility against the evidence. Keep the deterministic publishing validators intact.
+- Judge publication dates in Asia/Singapore. Ignore style preferences and formatting nits.

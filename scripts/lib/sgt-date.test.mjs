@@ -1,5 +1,5 @@
 // Tests for the shared SGT calendar-day helper (#866). The voice changelog date
-// (draft.mjs / validate.mjs) and the review-verdict gate's "today" must agree;
+// (draft.mjs / validate.mjs) and the voice validator's "today" must agree;
 // both derive it from sgtDate(), so lock its behaviour across the UTC/SGT
 // day boundary and lock that the gates actually use it.
 
@@ -35,9 +35,8 @@ test("accepts a Date and defaults to now", () => {
   assert.match(sgtDate(), /^\d{4}-\d{2}-\d{2}$/);
 });
 
-// The writer and the gates must share one clock. A source check is the only
-// way to cover review-verdict.mjs, which runs its gate at import time.
-for (const rel of ["scripts/voice/draft.mjs", "scripts/voice/validate.mjs", ".github/scripts/review-verdict.mjs"]) {
+// The writer and validator must share one clock.
+for (const rel of ["scripts/voice/draft.mjs", "scripts/voice/validate.mjs"]) {
   test(`${rel} derives today from sgtDate()`, () => {
     const src = readFileSync(join(root, rel), "utf8");
     assert.match(src, /import \{ sgtDate \} from "[./]+\/(scripts\/)?lib\/sgt-date\.mjs";/);
