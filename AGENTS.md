@@ -14,7 +14,7 @@ Long-form agent notes live in `docs/agents/`; design docs in `docs/architecture/
   animations were replaced with CSS: react-just-parallax → CSS keyframes, and the Splide
   carousel → a CSS scroll-snap track (`no-scrollbar` utility in `global.css`)
 - Self-hosted `@fontsource` fonts: Sora / Source Code Pro / Space Grotesk (the Brainwave trio)
-- Node 20+ (`.nvmrc` pins 22); `vite` is pinned as a direct dep so `@tailwindcss/vite` dedupes
+- Node 24 (`.nvmrc` pins 24); `vite` is pinned as a direct dep so `@tailwindcss/vite` dedupes
   to Astro's vite major — removing it breaks `astro check`
 
 ## Commands
