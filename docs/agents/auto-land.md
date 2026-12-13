@@ -11,15 +11,15 @@ settings + workflows instead of an agent invoking `/ship`/`/land`. The wider wor
 same outcome (autonomous merge on green); this repo wires it into the repo's settings + CI so it
 happens with zero human or agent intervention. Tracked in issue #29.
 
-- **`.github/workflows/review-verdict.yml`** (+ `.github/scripts/review-verdict.mjs`) — the
-  binding, repo-local review gate. On every PR push it sends the diff to the OpenAI API (via the
-  shared `scripts/lib/llm.mjs` helper; model = `OPENAI_MODEL` repo var, default `gpt-4o`) with a
-  strict rubric and records the verdict as commit status **`review/clear`**. It blocks ONLY on
-  correctness/security/build-type issues or repo invariant violations (leaked client/private
-  identifiers, off-brand voice, fabricated metrics) — never style nitpicks. **Fail closed:** any
-  error (missing `OPENAI_API_KEY`, API failure, unparseable response) sets `failure`, never
-  `success`. The separate org-level `claude-code-review.yml` stays as informal commentary — it is
-  NOT the gate.
+- **Review verdict** runs trusted base code under `pull_request_target`. It reads the
+  GitHub Codex connector summary for up to eight minutes and requires a completed
+  review with no unresolved findings for the exact PR head. The app and bot IDs,
+  marker format and verdict checks live in `.github/scripts/codex-state.mjs`.
+  Missing, stale or ambiguous evidence fails closed. Enable automatic Codex reviews
+  on each push. If needed, request `@codex review` and rerun the verdict workflow
+  after it finishes. The sweeper also verifies the live summary before merging.
+  Only this trusted workflow publishes `review/clear`. Supplementary local model
+  reviews have no merge authority. Content generation still uses its own API key.
 - **`.github/workflows/auto-land.yml`** (+ `.github/scripts/auto-land.mjs`) — the event-driven
   sweeper. A PR is eligible iff it has label `auto-land`, is not a draft, lacks `hold`/
   `no-auto-land`, has no trusted `STOP` comment after the latest commit, is `MERGEABLE`, and has

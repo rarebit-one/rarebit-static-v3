@@ -21,6 +21,7 @@
 // push event, so this script re-announces it loudly whenever it actually lands
 // something under it — a degraded run must never read as a clean success.
 
+import { readVerdict } from "./codex-state.mjs";
 import { appendFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -237,6 +238,17 @@ for (const pr of prs) {
   const verdictRun = trustedVerdict(pr.headRefOid);
   if (!verdictRun.ok) {
     log(`${tag}: skip — review/clear is not backed by a trusted verdict run (${verdictRun.why}).`);
+    continue;
+  }
+
+  // A later review on the same commit may have reopened a finding.
+  try {
+    if (readVerdict(REPO_SLUG, pr.number, pr.headRefOid) !== "success") {
+      log(`${tag}: skip — Codex review is no longer clear.`);
+      continue;
+    }
+  } catch {
+    log(`${tag}: skip — unable to verify the latest Codex review.`);
     continue;
   }
 
