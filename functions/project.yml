@@ -14,7 +14,7 @@ packages:
   - name: mcp
     functions:
       - name: server
-        runtime: nodejs:18
+        runtime: nodejs:24
         web: raw
         environment:
           GITHUB_TOKEN: "${GITHUB_TOKEN}"
@@ -27,7 +27,7 @@ packages:
       # as the MCP server's submit_inquiry, plain HTTP POST instead of
       # JSON-RPC — for users who can't add an MCP connector (mobile).
       - name: inquiry
-        runtime: nodejs:18
+        runtime: nodejs:24
         web: raw
         environment:
           GITHUB_TOKEN: "${GITHUB_TOKEN}"
