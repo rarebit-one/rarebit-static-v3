@@ -32,3 +32,13 @@ test("ambiguous, malformed or incomplete state fails closed", () => {
   assert.throws(() => evaluate([{...summary(), body:summary().body.replace("v1","v2")}], sha));
   assert.throws(() => evaluate([{...summary(), body:summary().body.replace("code_review","bad\"")}], sha));
 });
+
+test("the app identity and current review are both required", () => {
+  const original = summary();
+  const impostor = { ...original, performed_via_github_app: { id: 7 } };
+  assert.equal(evaluate([impostor], sha), "pending");
+  assert.equal(evaluate([impostor, summary({has_unresolved_findings:true})], sha), "failure");
+  assert.equal(evaluate([original], "b".repeat(40)), "pending");
+  assert.throws(() => evaluate([original], sha.slice(0,7)));
+  assert.throws(() => evaluate([{...original, body:original.body + "\n" + original.body}], sha));
+});

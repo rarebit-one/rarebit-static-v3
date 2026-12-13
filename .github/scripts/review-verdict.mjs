@@ -25,6 +25,11 @@ try {
     process.exitCode = 1;
   }
 } catch {
-  report("failure", "Could not verify Codex review");
   process.exitCode = 1;
+  console.error("Unable to read Codex evidence or publish review status.");
+  try {
+    report("failure", "Could not verify Codex review");
+  } catch {
+    console.error("GitHub rejected the failure status. Check the workflow token and API availability.");
+  }
 }
