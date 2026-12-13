@@ -1,41 +1,16 @@
 name: Review verdict
 
-# Binding, repo-local review gate for gated auto-land (issue #29).
-#
-# This workflow is self-contained and fully owned here: it sends the PR diff
-# to the OpenAI API (via the shared scripts/lib/llm.mjs helper) with a strict
-# rubric and records the verdict as a commit status named `review/clear` on
-# the PR head SHA. That status is one of the required contexts for branch
-# protection (see scripts/autoland/enable.sh) and is consumed by auto-land.yml.
-#
-# Codex (chatgpt-codex-connector[bot]) also reviews PRs in this repo, but its
-# review is informational. THIS workflow's `review/clear` status is the binding
-# required check — the org auto-lander is configured with
-# `maintainer-review-check: 'review/clear'` to match.
-#
-# Fail CLOSED: any error (missing key, API failure, unparseable response) sets
-# the status to `failure`, never `success`. The gate must never green on a
-# broken gate. Re-runs on every push (synchronize), so the loop
-# "address findings → push → re-evaluate → clears" works naturally.
+# Run only trusted base code. Read the GitHub App summary as data.
+# Re-run the job if Codex completes late or findings are resolved.
 
-# pull_request_target, NOT pull_request: on `pull_request` GitHub runs the
-# WORKFLOW FILE from the PR itself, so a same-repo PR could edit this file to
-# post its own `review/clear`. Under pull_request_target the base branch's copy
-# always runs. That is only safe because this workflow never executes PR code:
-# it checks out the BASE commit and reads the PR purely as data (pr.diff via the
-# API). Do not add a checkout of the PR head here.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   statuses: write
   contents: read
-  # write, not read: blockAndExit() posts the findings with `gh pr comment`
-  # (GraphQL addComment), which failed with "Resource not accessible by
-  # integration" under read, so blocked PRs never showed why (#866). Safe under
-  # pull_request_target only because this job never checks out or runs PR code.
-  pull-requests: write
+  pull-requests: read
 
 concurrency:
   # Keyed by event as well, so a re-added second trigger can never cancel the
@@ -46,46 +21,19 @@ concurrency:
 jobs:
   verdict:
     name: Review verdict
-    # Fork PRs don't receive secrets, so the gate would always fail closed and
-    # waste runner minutes — skip them outright. (Fail-closed still holds: a
-    # fork PR simply never gets a `review/clear` success, so it cannot
-    # auto-land.)
+    # Keep automatic landing limited to same-repository branches.
     if: github.event.pull_request.head.repo.fork == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
-      OWNER: ${{ github.repository_owner }}
-      REPO: ${{ github.event.repository.name }}
       SHA: ${{ github.event.pull_request.head.sha }}
       PR: ${{ github.event.pull_request.number }}
     steps:
-      # Check out the BASE commit, not the PR: the next step runs
-      # .github/scripts/review-verdict.mjs with a statuses:write token, so
-      # running the PR's own copy would let a PR rewrite its reviewer and post
-      # its own `review/clear`. The script needs nothing from the PR tree — it
-      # reviews pr.diff, fetched through the API below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
-      - name: Mark status pending
-        run: |
-          gh api -X POST "/repos/$OWNER/$REPO/statuses/$SHA" \
-            -f state=pending \
-            -f context='review/clear' \
-            -f description='Reviewing diff against the repo rubric…' >/dev/null
-
-      - name: Fetch PR diff
-        run: |
-          gh pr diff "$PR" --repo "$OWNER/$REPO" > pr.diff || {
-            echo "Could not fetch PR diff" >&2
-            exit 1
-          }
-          echo "Diff size: $(wc -c < pr.diff) bytes"
-
-      - name: Evaluate verdict and set status
+      - name: Verify Codex review of this head
         run: node .github/scripts/review-verdict.mjs
