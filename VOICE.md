@@ -42,7 +42,7 @@ Hard rules, always:
 
 ## Lexicon
 
-**Reach for:** the farm; agents; receipts; runs; monitors CI pipelines; humans in the loop; the build log; small teams, impossible things; human creativity, amplified; agentic AI.
+**Reach for:** the farm; agents; receipts; runs; manages CI pipelines; humans in the loop; the build log; small teams, impossible things; human creativity, amplified; agentic AI.
 
 **Avoid:** synergy; leverage (as a verb); unlock; supercharge; effortless; magic; next-generation; disrupt; solution (as filler). Anything a generic SaaS landing page would say.
 
@@ -58,6 +58,7 @@ Hard rules, always:
 The voice-evolution workflow appends dated, bounded entries here. Newest first.
 
 <!-- VOICE-CHANGELOG:START -->
+- 2026-12-14 — Changed 'monitors CI pipelines' to 'manages CI pipelines' in the Lexicon so it matches the verb already used in the Voice header.
 - 2026-11-23 — Changed 'track' to 'manage' in the Voice header for a clearer description of CI pipeline activities.
 - 2026-11-16 — Replaced 'ship' with 'deploy' in the Voice header to align with evolving AI terminology.
 - 2026-11-09 — Replaced 'monitor' with 'track' in the Voice header to align with nuanced AI behaviour.
