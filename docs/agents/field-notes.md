@@ -12,8 +12,9 @@ Moved verbatim from the old `CLAUDE.md` ("Conventions"); the rules that must hol
   gather→draft→validate sandwich: `gather.mjs` collects the last 7 days — PUBLIC repo
   PRs/releases in full, linkable detail; PRIVATE work reduced to anonymized category counts
   **inside the script** (names/logins never leave it, only the `blocklist`). `draft.mjs` makes
-  the one LLM call (one OpenAI chat-completions call via `scripts/lib/llm.mjs`; model =
-  `OPENAI_MODEL` repo var, default `gpt-4o`) grounded only in those facts; it can link back to past
+  the one LLM call (one Claude call via `scripts/lib/llm.mjs`, which runs the Claude Code CLI headless on the Claude
+  subscription; model = `CLAUDE_MODEL` Actions var, default `claude-sonnet-5-5`; a usage limit is a
+  graceful no-op) grounded only in those facts; it can link back to past
   notes. `validate.mjs` is the **SOLE pre-publish gate** (no human in the loop): it hard-fails
   on any private blocklist identifier, off-allowlist URL, email/@handle, dead internal link, or
   hype term VOICE.md bans **by name** (plus exclamation marks/emoji — each exempt when quoted
@@ -30,7 +31,7 @@ Moved verbatim from the old `CLAUDE.md` ("Conventions"); the rules that must hol
   runner has no key, so a git-made commit leaves the PR `blocked` with every required check GREEN
   and nothing red to point at. GraphQL is the only GitHub API that signs; the REST contents API
   does NOT. Do not "simplify" this back to `git commit && git push`.** Secrets (user-created): `FEED_GITHUB_PAT`,
-  `OPENAI_API_KEY` (model = `OPENAI_MODEL` repo var, default `gpt-4o`), `AUTOLAND_PAT` — each
+  `CLAUDE_CODE_OAUTH_TOKEN` (org secret; model = `CLAUDE_MODEL` var), `AUTOLAND_PAT` — each
   missing one no-ops its step so the workflow stays green until wired up. `/privacy` documents
   the no-trackers stance and inquiry-data handling — keep it true (adding any analytics/tracker
   requires updating it). `public/llms.txt` is the AI-readable site summary; keep it in step

@@ -2,7 +2,7 @@ name: Notebook
 
 # Daily "interesting-work" scout (01:30 SGT / 17:30 UTC):
 # gather (org PUBLIC repos in full, linkable detail; PRIVATE work reduced to
-# anonymized category counts inside the script) → curate (one Haiku call,
+# anonymized category counts inside the script) → curate (one Claude call,
 # idea-seeds grounded only in those facts) → validate (the SOLE gate before a
 # seed becomes a public issue: hard-fails on any private blocklist identifier,
 # email/@handle, or off-allowlist URL) → publish each passing seed as a PUBLIC
@@ -17,9 +17,9 @@ name: Notebook
 # The validator is what keeps seeds leak-free, locked by
 # scripts/notebook/validate.test.mjs (run via `npm test` in CI).
 #
-# Missing any secret → the relevant step no-ops (exit 0) and no issue is
-# created, so the workflow stays green until both are wired up:
-#   FEED_GITHUB_PAT · OPENAI_API_KEY
+# Missing any secret, or a Claude usage limit → the relevant step no-ops (exit 0)
+# and no issue is created, so the workflow stays green until both are wired up:
+#   FEED_GITHUB_PAT · CLAUDE_CODE_OAUTH_TOKEN
 # (publish uses the built-in GITHUB_TOKEN — no extra secret needed.)
 
 on:
@@ -42,8 +42,8 @@ jobs:
     timeout-minutes: 10
     env:
       FEED_GITHUB_PAT: ${{ secrets.FEED_GITHUB_PAT }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +54,13 @@ jobs:
           node-version: 24
           # astro 7.4.2+ needs >=22.23.4; the runner toolcache can lag a patch
           check-latest: true
+
+      # The LLM step runs the Claude Code CLI headless on the Claude subscription
+      # (scripts/lib/llm.mjs). Skipped without the token: the LLM step then
+      # no-ops on its own.
+      - name: Set up Claude Code CLI (pinned)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        uses: ./.github/actions/setup-claude-cli
 
       - name: Gather (public detail + anonymized private aggregate)
         run: node scripts/notebook/gather.mjs notebook-raw.json
@@ -68,7 +75,7 @@ jobs:
             exit 0
           fi
           if [ ! -f seeds.json ]; then
-            echo "seeds.json absent (curate no-op'd — no OPENAI_API_KEY) — skipping."
+            echo "seeds.json absent (curate no-op'd — no CLAUDE_CODE_OAUTH_TOKEN or a usage limit) — skipping."
             exit 0
           fi
           node scripts/notebook/validate.mjs notebook-raw.json seeds.json validated-seeds.json

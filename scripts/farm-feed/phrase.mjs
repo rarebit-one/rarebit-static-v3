@@ -7,22 +7,22 @@
 // The script (validate.mjs) assembles per-event rows from these templates;
 // the model never emits per-event text or any identifier.
 //
-// One OpenAI chat-completions call per run; model = OPENAI_MODEL repo var
-// (default gpt-4o). Missing OPENAI_API_KEY → exit 0 with a notice so the
-// workflow no-ops until secrets are wired up.
+// One Claude call per run (scripts/lib/llm.mjs); model = CLAUDE_MODEL var.
+// Missing CLAUDE_CODE_OAUTH_TOKEN, or a Claude usage limit → exit 0 with a
+// notice so the workflow no-ops instead of failing.
 //
 // Input:  argv[2] (default ./sanitized.json)
 // Output: argv[3] (default ./phrased.json) — { digest, phrases: {cat: [...]} }
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { voiceHeader } from "../lib/voice.mjs";
-import { callLLM, hasOpenAIKey } from "../lib/llm.mjs";
+import { callLLM, exitIfUsageLimited, hasLLMCredential } from "../lib/llm.mjs";
 
 const IN = process.argv[2] ?? "sanitized.json";
 const OUT = process.argv[3] ?? "phrased.json";
 
-if (!hasOpenAIKey()) {
-  console.log("phrase: OPENAI_API_KEY not set — skipping (graceful no-op).");
+if (!hasLLMCredential()) {
+  console.log("phrase: CLAUDE_CODE_OAUTH_TOKEN not set — skipping (graceful no-op).");
   process.exit(0);
 }
 if (!existsSync(IN)) {
@@ -63,6 +63,7 @@ let text;
 try {
   text = await callLLM({ system, prompt, maxTokens: 1024, json: true });
 } catch (err) {
+  exitIfUsageLimited(err, "phrase");
   console.error(`phrase: ${err.message}`);
   process.exit(1);
 }

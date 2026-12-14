@@ -2,9 +2,9 @@ name: Field notes
 
 # Weekly auto-publishing Field Note (Mon 06:00 SGT / Sun 22:00 UTC):
 # gather (last 7 days — public PRs/releases in full detail; private work
-# reduced to anonymized category counts inside the script) → draft (one OpenAI
-# chat-completions call, model = OPENAI_MODEL repo var, default gpt-4o, grounded
-# only in those facts) → validate (the SOLE
+# reduced to anonymized category counts inside the script) → draft (one Claude
+# call via the headless CLI on the subscription, model = CLAUDE_MODEL var,
+# grounded only in those facts) → validate (the SOLE
 # pre-publish gate: hard-fails on any private blocklist identifier,
 # off-allowlist URL, email/@handle, or dead internal link; no-ops a thin
 # week) → open an `auto-land` PR with the markdown (NOT a direct push to main).
@@ -21,7 +21,8 @@ name: Field notes
 # Missing any secret → the credential preflight flags it LOUDLY (::warning:: +
 # an UNVERIFIED step-summary line, #355), then the relevant step no-ops (exit 0) and nothing is
 # published, so the workflow stays green until they are wired up:
-#   FEED_GITHUB_PAT · OPENAI_API_KEY · AUTOLAND_PAT
+#   FEED_GITHUB_PAT · CLAUDE_CODE_OAUTH_TOKEN · AUTOLAND_PAT
+# A Claude usage limit is also a loud no-op (::notice:: + step summary), not a failure.
 
 on:
   schedule:
@@ -43,8 +44,8 @@ jobs:
     timeout-minutes: 10
     env:
       FEED_GITHUB_PAT: ${{ secrets.FEED_GITHUB_PAT }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
       AUTOLAND_PAT: ${{ secrets.AUTOLAND_PAT }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -61,6 +62,13 @@ jobs:
           # astro 7.4.2+ needs >=22.23.4; the runner toolcache can lag a patch
           check-latest: true
 
+      # The LLM step runs the Claude Code CLI headless on the Claude subscription
+      # (scripts/lib/llm.mjs). Skipped without the token: the LLM step then
+      # no-ops on its own.
+      - name: Set up Claude Code CLI (pinned)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        uses: ./.github/actions/setup-claude-cli
+
       # Loud no-op (#355): a missing credential still degrades to exit 0, but it
       # now says so — a ::warning:: annotation plus an UNVERIFIED line in the run
       # summary — so a green run can't be mistaken for one that published.
@@ -68,7 +76,7 @@ jobs:
         run: >-
           node scripts/lib/credential-preflight.mjs
           "FEED_GITHUB_PAT|Gather falls back to GITHUB_TOKEN, which cannot see private repos (no private aggregate, empty private blocklist)|degraded"
-          "OPENAI_API_KEY|the Draft step is skipped, so no field note is written"
+          "CLAUDE_CODE_OAUTH_TOKEN|the Draft step is skipped, so no field note is written"
           "AUTOLAND_PAT|the publish step is skipped, so no field-note PR is opened"
 
       - name: Gather (public detail + anonymized private aggregate)

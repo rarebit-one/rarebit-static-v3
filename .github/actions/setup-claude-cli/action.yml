@@ -1,0 +1,17 @@
+name: Set up Claude Code CLI
+description: >-
+  Install the exact Claude Code CLI version that scripts/lib/llm.mjs runs
+  headless for the content beats. The ONE place the CLI version is pinned —
+  bump it here, deliberately, to a release that is at least two weeks old.
+
+runs:
+  using: composite
+  steps:
+    - name: Install @anthropic-ai/claude-code (exact pin)
+      shell: bash
+      env:
+        CLAUDE_CODE_VERSION: "2.1.332"
+        DISABLE_AUTOUPDATER: "1"
+      run: |
+        npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+        claude --version

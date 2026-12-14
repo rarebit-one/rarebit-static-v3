@@ -8,10 +8,10 @@
 // structural marker. The validator (step 3) is the bounded-diff gate that holds
 // it to that; this script just produces the proposal.
 //
-// One OpenAI chat-completions call per run; model = OPENAI_MODEL repo var
-// (default gpt-4o). Missing OPENAI_API_KEY → exit 0 with a notice. Empty signal
-// (gather captured nothing, or its file is absent) → exit 0. Both keep the
-// workflow green and the voice unchanged.
+// One Claude call per run (scripts/lib/llm.mjs); model = CLAUDE_MODEL var.
+// Missing CLAUDE_CODE_OAUTH_TOKEN, or a Claude usage limit → exit 0 with a
+// notice. Empty signal (gather captured nothing, or its file is absent) → exit
+// 0. All keep the workflow green and the voice unchanged.
 //
 // Input:  argv[2] VOICE.md path (default ./VOICE.md)
 //         argv[3] signal.json   (default ./signal.json)
@@ -21,7 +21,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { voiceHeader } from "../lib/voice.mjs";
-import { callLLM, hasOpenAIKey } from "../lib/llm.mjs";
+import { callLLM, exitIfUsageLimited, hasLLMCredential } from "../lib/llm.mjs";
 import { sgtDate } from "../lib/sgt-date.mjs";
 
 const VOICE_PATH = process.argv[2] ?? "VOICE.md";
@@ -75,8 +75,8 @@ export function restoreChangelogBlock(proposedVoiceMd, currentVoiceMd) {
 const MAX_CHANGED_LINES = 25;
 
 async function main() {
-if (!hasOpenAIKey()) {
-  console.log("draft: OPENAI_API_KEY not set — skipping (graceful no-op).");
+if (!hasLLMCredential()) {
+  console.log("draft: CLAUDE_CODE_OAUTH_TOKEN not set — skipping (graceful no-op).");
   process.exit(0);
 }
 if (!existsSync(SIGNAL_PATH)) {
@@ -138,6 +138,7 @@ let text;
 try {
   text = await callLLM({ system, prompt, maxTokens: 4096, json: true });
 } catch (err) {
+  exitIfUsageLimited(err, "draft");
   console.error(`draft: ${err.message}`);
   process.exit(1);
 }

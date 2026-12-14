@@ -2,7 +2,7 @@ name: Farm feed
 
 # Nightly client-work replay pipeline (00:30 SGT / 16:30 UTC):
 # gather (private workflow runs, deterministically anonymized) → phrase
-# (one Haiku call, generic templates only) → validate (hard gate on any
+# (one Claude call, generic templates only) → validate (hard gate on any
 # leaked identifier) → publish JSON to a DO Spaces bucket. The site replays
 # yesterday's events on a 24h delay. See scripts/farm-feed/*.
 #
@@ -14,9 +14,9 @@ name: Farm feed
 # isolated anything, since both prefixes were written public-read and the site
 # read `staging` by default. Removed in #344.)
 #
-# Missing any secret → the relevant step no-ops (exit 0) and publish is
-# skipped, so the workflow stays green until all four are wired up:
-#   FEED_GITHUB_PAT · OPENAI_API_KEY · SPACES_KEY_ID · SPACES_SECRET
+# Missing any secret, or a Claude usage limit → the relevant step no-ops (exit 0)
+# and publish is skipped, so the workflow stays green until all four are wired up:
+#   FEED_GITHUB_PAT · CLAUDE_CODE_OAUTH_TOKEN · SPACES_KEY_ID · SPACES_SECRET
 
 on:
   schedule:
@@ -36,8 +36,8 @@ jobs:
     timeout-minutes: 10
     env:
       FEED_GITHUB_PAT: ${{ secrets.FEED_GITHUB_PAT }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
       SPACES_KEY_ID: ${{ secrets.SPACES_KEY_ID }}
       SPACES_SECRET: ${{ secrets.SPACES_SECRET }}
       BUCKET: rarebit-farm-feed
@@ -53,6 +53,13 @@ jobs:
           # astro 7.4.2+ needs >=22.23.4; the runner toolcache can lag a patch
           check-latest: true
 
+      # The LLM step runs the Claude Code CLI headless on the Claude subscription
+      # (scripts/lib/llm.mjs). Skipped without the token: the LLM step then
+      # no-ops on its own.
+      - name: Set up Claude Code CLI (pinned)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        uses: ./.github/actions/setup-claude-cli
+
       - name: Gather (anonymize private workflow runs)
         run: node scripts/farm-feed/gather.mjs sanitized.json
 
@@ -63,7 +70,7 @@ jobs:
         id: validate
         run: |
           if [ ! -f phrased.json ]; then
-            echo "phrased.json absent (secrets not yet wired) — skipping publish."
+            echo "phrased.json absent (secrets not yet wired, or a Claude usage limit) — skipping publish."
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

@@ -10,9 +10,9 @@
 // the gate: it re-derives every change deterministically, enforces the
 // byte-for-byte preservation of original note prose, and only then writes.
 //
-// One OpenAI chat-completions call per run; model = OPENAI_MODEL repo var
-// (default gpt-4o). Missing OPENAI_API_KEY → exit 0 with a notice. Missing/empty
-// state.json → exit 0. Both keep the workflow green until secrets are wired up.
+// One Claude call per run (scripts/lib/llm.mjs); model = CLAUDE_MODEL var.
+// Missing CLAUDE_CODE_OAUTH_TOKEN, or a Claude usage limit → exit 0 with a
+// notice. Missing/empty state.json → exit 0. All keep the workflow green.
 //
 // Input:  argv[2] (default ./state.json)
 // Output: argv[3] (default ./patch.json)
@@ -21,7 +21,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { voiceHeader } from "../lib/voice.mjs";
-import { callLLM, hasOpenAIKey } from "../lib/llm.mjs";
+import { callLLM, exitIfUsageLimited, hasLLMCredential } from "../lib/llm.mjs";
 
 // The examples below are deliberately NEUTRAL placeholders. Concrete example
 // copy got echoed back: a stale example quoting text that had left site.ts
@@ -77,7 +77,7 @@ async function main() {
   const IN = process.argv[2] ?? "state.json";
   const OUT = process.argv[3] ?? "patch.json";
 
-  if (!hasOpenAIKey()) noop("OPENAI_API_KEY not set");
+  if (!hasLLMCredential()) noop("CLAUDE_CODE_OAUTH_TOKEN not set");
   if (!existsSync(IN)) noop(`${IN} absent (gather skipped)`);
 
   const state = JSON.parse(readFileSync(IN, "utf8"));
@@ -90,9 +90,12 @@ async function main() {
   let text;
   try {
     // temperature 0: this step must QUOTE its input exactly (a copyEdit `find`
-    // is matched byte-for-byte), so sampling variety only adds misquotes.
+    // is matched byte-for-byte), so sampling variety only adds misquotes. The
+    // Claude CLI exposes no sampling control, so llm.mjs ignores it; the
+    // validator's byte-for-byte check is what actually enforces exact quotes.
     text = await callLLM({ system, prompt, maxTokens: 2048, json: true, temperature: 0 });
   } catch (err) {
+    exitIfUsageLimited(err, "draft");
     console.error(`draft: ${err.message}`);
     process.exit(1);
   }
