@@ -74,7 +74,7 @@ const body = [
   `**Signal captured from:** ${hosts.length ? hosts.join(", ") : "(no hosts)"}`,
   "",
   "The **voice actor** will consume this issue: it runs `scripts/voice/draft.mjs`",
-  "(one OpenAI call — a small, surgical proposal) then `scripts/voice/validate.mjs`",
+  "(one Claude call — a small, surgical proposal) then `scripts/voice/validate.mjs`",
   "(the bounded-diff gate from #54), and opens an `auto-land` PR with the new",
   "`VOICE.md`. This issue closes when that PR merges. The signal sources are carried",
   "in the hidden marker below so the actor need not re-fetch them.",

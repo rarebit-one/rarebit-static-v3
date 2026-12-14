@@ -7,10 +7,10 @@
 // names, even to avoid them). The model phrases idea-seeds; it does not redact.
 // The validator (step 3) is the gate.
 //
-// One OpenAI chat-completions call per run; model = OPENAI_MODEL repo var
-// (default gpt-4o). This runs daily. Missing OPENAI_API_KEY → exit 0 with a
-// notice. Missing input (gather skipped) → exit 0. Both keep the workflow green
-// until secrets are wired up.
+// One Claude call per run (scripts/lib/llm.mjs); model = CLAUDE_MODEL var.
+// This runs daily. Missing CLAUDE_CODE_OAUTH_TOKEN, or a Claude usage limit →
+// exit 0 with a notice. Missing input (gather skipped) → exit 0. All keep the
+// workflow green until secrets are wired up.
 //
 // A seed is a one-line idea/prompt for a FUTURE field note, grounded ONLY in
 // the provided public facts; private work may be referenced only as a generic
@@ -21,13 +21,13 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { voiceHeader } from "../lib/voice.mjs";
-import { callLLM, hasOpenAIKey } from "../lib/llm.mjs";
+import { callLLM, exitIfUsageLimited, hasLLMCredential } from "../lib/llm.mjs";
 
 const IN = process.argv[2] ?? "notebook-raw.json";
 const OUT = process.argv[3] ?? "seeds.json";
 
-if (!hasOpenAIKey()) {
-  console.log("curate: OPENAI_API_KEY not set — skipping (graceful no-op).");
+if (!hasLLMCredential()) {
+  console.log("curate: CLAUDE_CODE_OAUTH_TOKEN not set — skipping (graceful no-op).");
   process.exit(0);
 }
 if (!existsSync(IN)) {
@@ -72,6 +72,7 @@ let text;
 try {
   text = await callLLM({ system, prompt, maxTokens: 1024, json: true });
 } catch (err) {
+  exitIfUsageLimited(err, "curate");
   console.error(`curate: ${err.message}`);
   process.exit(1);
 }

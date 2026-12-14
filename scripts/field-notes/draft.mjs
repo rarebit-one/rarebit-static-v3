@@ -7,24 +7,24 @@
 // reason to see private repo names, even to avoid them). The model phrases; it
 // does not redact. The validator (step 3) is the gate.
 //
-// One OpenAI chat-completions call per run; model = OPENAI_MODEL repo var
-// (default gpt-4o). Missing OPENAI_API_KEY → exit 0 with a notice. Missing
-// facts.json (gather skipped) → exit 0. Both keep the workflow green until
-// secrets are wired up.
+// One Claude call per run (scripts/lib/llm.mjs); model = CLAUDE_MODEL var.
+// Missing CLAUDE_CODE_OAUTH_TOKEN, or a Claude usage limit → exit 0 with a
+// notice. Missing facts.json (gather skipped) → exit 0. All keep the workflow
+// green until secrets are wired up.
 //
 // Input:  argv[2] (default ./facts.json)
 // Output: argv[3] (default ./draft.json) — { title, description, slug, body }
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { voiceHeader } from "../lib/voice.mjs";
-import { callLLM, hasOpenAIKey } from "../lib/llm.mjs";
+import { callLLM, exitIfUsageLimited, hasLLMCredential } from "../lib/llm.mjs";
 import { resolveUsedSeeds } from "./seeds.mjs";
 
 const IN = process.argv[2] ?? "facts.json";
 const OUT = process.argv[3] ?? "draft.json";
 
-if (!hasOpenAIKey()) {
-  console.log("draft: OPENAI_API_KEY not set — skipping (graceful no-op).");
+if (!hasLLMCredential()) {
+  console.log("draft: CLAUDE_CODE_OAUTH_TOKEN not set — skipping (graceful no-op).");
   process.exit(0);
 }
 if (!existsSync(IN)) {
@@ -98,6 +98,7 @@ let text;
 try {
   text = await callLLM({ system, prompt, maxTokens: 2048, json: true });
 } catch (err) {
+  exitIfUsageLimited(err, "draft");
   console.error(`draft: ${err.message}`);
   process.exit(1);
 }

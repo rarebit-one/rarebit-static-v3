@@ -10,8 +10,8 @@ name: Drift actor
 #   act (scripts/freshness/act.mjs — claim the oldest open `drift` via the
 #     `in-progress` label, write claim.json) → gather
 #     (scripts/freshness/gather.mjs — fresh state.json) → draft
-#     (scripts/freshness/draft.mjs — one OpenAI call, model = OPENAI_MODEL repo
-#     var, default gpt-4o: copyEdits for stale static copy + APPEND-ONLY addenda
+#     (scripts/freshness/draft.mjs — one Claude call, model = CLAUDE_MODEL
+#     var: copyEdits for stale static copy + APPEND-ONLY addenda
 #     for drifted notes) → validate (scripts/freshness/validate.mjs — the gate,
 #     REUSED VERBATIM: applies the patch ONLY if every check passes and ENFORCES
 #     byte-for-byte preservation of original note prose).
@@ -25,7 +25,7 @@ name: Drift actor
 # Missing any secret → the credential preflight flags it LOUDLY (::warning:: +
 # an UNVERIFIED step-summary line, #355), then the relevant step no-ops (exit 0) and no PR is opened, so
 # the workflow stays green until all are wired up:
-#   FEED_GITHUB_PAT (optional — local reads work without it) · OPENAI_API_KEY
+#   FEED_GITHUB_PAT (optional — local reads work without it) · CLAUDE_CODE_OAUTH_TOKEN
 #   (draft) · AUTOLAND_PAT (open the PR as a bot that can trigger downstream checks)
 # The `drift` + `in-progress` labels are created at runtime (ensureLabel), so a
 # missing label never errors (#55).
@@ -51,8 +51,8 @@ jobs:
     timeout-minutes: 10
     env:
       FEED_GITHUB_PAT: ${{ secrets.FEED_GITHUB_PAT }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +66,13 @@ jobs:
         with:
           node-version: 24
 
+      # The LLM step runs the Claude Code CLI headless on the Claude subscription
+      # (scripts/lib/llm.mjs). Skipped without the token: the LLM step then
+      # no-ops on its own.
+      - name: Set up Claude Code CLI (pinned)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        uses: ./.github/actions/setup-claude-cli
+
       # Loud no-op (#355): a missing credential still degrades to exit 0, but it
       # now says so — a ::warning:: annotation plus an UNVERIFIED line in the run
       # summary — so a green run can't be mistaken for one that published.
@@ -74,7 +81,7 @@ jobs:
           AUTOLAND_PAT: ${{ secrets.AUTOLAND_PAT }}
         run: >-
           node scripts/lib/credential-preflight.mjs
-          "OPENAI_API_KEY|the Draft step is skipped, so no drift patch is proposed"
+          "CLAUDE_CODE_OAUTH_TOKEN|the Draft step is skipped, so no drift patch is proposed"
           "AUTOLAND_PAT|the PR-open step is skipped, so no drift PR is opened"
 
       - name: Act (claim an open drift issue)
@@ -99,7 +106,7 @@ jobs:
       - name: Validate + apply (the gate; byte-for-byte preservation)
         run: |
           if [ ! -f patch.json ]; then
-            echo "patch.json absent (secrets not yet wired) — nothing to validate."
+            echo "patch.json absent (secrets not yet wired, or a Claude usage limit) — nothing to validate."
             exit 0
           fi
           node scripts/freshness/validate.mjs state.json patch.json

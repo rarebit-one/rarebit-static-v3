@@ -77,7 +77,7 @@ const body = [
   `**Checkable static claims:** ${claimCount}.`,
   "",
   "The **drift actor** will consume this issue: it RE-GATHERS fresh worktree state,",
-  "runs `scripts/freshness/draft.mjs` (one OpenAI call — a bounded patch: copyEdits",
+  "runs `scripts/freshness/draft.mjs` (one Claude call — a bounded patch: copyEdits",
   "for stale static copy + APPEND-ONLY addenda for drifted notes) then",
   "`scripts/freshness/validate.mjs` (the gate — byte-for-byte preservation of",
   "original note prose), and opens an `auto-land` PR. This issue closes when that",

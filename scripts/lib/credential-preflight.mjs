@@ -9,7 +9,7 @@
 // So, before any work, each workflow runs this with the credentials it needs:
 //
 //   node scripts/lib/credential-preflight.mjs \
-//     "OPENAI_API_KEY|no draft is generated" \
+//     "CLAUDE_CODE_OAUTH_TOKEN|no draft is generated" \
 //     "AUTOLAND_PAT|no PR is opened"
 //
 // For every spec whose env var is empty it emits a `::warning::` annotation and
@@ -17,6 +17,11 @@
 // point is visibility, not enforcement (a red optional content workflow is
 // worse than a quiet one). Secret values are read from env only — never argv —
 // and are never printed; only presence is checked.
+//
+// The LLM credential is CLAUDE_CODE_OAUTH_TOKEN (the Claude subscription; see
+// scripts/lib/llm.mjs). Its runtime twin — the subscription hitting a usage
+// limit mid-run — is made loud the same way by llm.mjs's exitIfUsageLimited:
+// exit 0 plus a ::notice:: and a step-summary line, never a red run.
 
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

@@ -10,8 +10,8 @@ name: Voice actor
 #
 #   act (scripts/voice/act.mjs — claim the oldest open `voice-proposal` via the
 #     `in-progress` label, reconstruct signal.json + claim.json) → draft
-#     (scripts/voice/draft.mjs — one OpenAI call, model = OPENAI_MODEL repo var,
-#     default gpt-4o: a small, surgical proposal) → validate
+#     (scripts/voice/draft.mjs — one Claude call, model = CLAUDE_MODEL var:
+#     a small, surgical proposal) → validate
 #     (scripts/voice/validate.mjs — the #54 bounded-diff gate, REUSED VERBATIM:
 #     hard-fails a rewrite, a dropped invariant, a gimmicky phrase, or a source
 #     leaking into the VOICE-HEADER; on pass prepends one dated changelog entry).
@@ -25,7 +25,7 @@ name: Voice actor
 # Missing any secret → the credential preflight flags it LOUDLY (::warning:: +
 # an UNVERIFIED step-summary line, #355), then the relevant step no-ops (exit 0) and nothing is opened, so
 # the workflow stays green until both are wired up:
-#   OPENAI_API_KEY (draft) · AUTOLAND_PAT (checkout token + gh pr create)
+#   CLAUDE_CODE_OAUTH_TOKEN (draft) · AUTOLAND_PAT (checkout token + gh pr create)
 # The `voice-proposal` + `in-progress` labels are created at runtime
 # (ensureLabel), so a missing label never errors (#55).
 
@@ -49,8 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       # Use AUTOLAND_PAT as the checkout token so the branch push is authored by a
@@ -63,6 +63,13 @@ jobs:
         with:
           node-version: 24
 
+      # The LLM step runs the Claude Code CLI headless on the Claude subscription
+      # (scripts/lib/llm.mjs). Skipped without the token: the LLM step then
+      # no-ops on its own.
+      - name: Set up Claude Code CLI (pinned)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        uses: ./.github/actions/setup-claude-cli
+
       # Loud no-op (#355): a missing credential still degrades to exit 0, but it
       # now says so — a ::warning:: annotation plus an UNVERIFIED line in the run
       # summary — so a green run can't be mistaken for one that published.
@@ -71,7 +78,7 @@ jobs:
           AUTOLAND_PAT: ${{ secrets.AUTOLAND_PAT }}
         run: >-
           node scripts/lib/credential-preflight.mjs
-          "OPENAI_API_KEY|the Draft step is skipped, so no voice change is proposed"
+          "CLAUDE_CODE_OAUTH_TOKEN|the Draft step is skipped, so no voice change is proposed"
           "AUTOLAND_PAT|the PR-open step is skipped, so no voice PR is opened"
 
       - name: Act (claim an open voice-proposal; reconstruct its signal)
@@ -88,7 +95,7 @@ jobs:
       - name: Validate (the bounded-diff gate; writes VOICE.md only on pass)
         run: |
           if [ ! -f proposal.json ]; then
-            echo "proposal.json absent (no key or empty signal) — skipping."
+            echo "proposal.json absent (no token, usage limit, or empty signal) — skipping."
             exit 0
           fi
           node scripts/voice/validate.mjs VOICE.md proposal.json VOICE.md
