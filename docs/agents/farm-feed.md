@@ -8,7 +8,7 @@ Moved verbatim from the old `CLAUDE.md` ("Conventions"); the rules that must hol
   reduces private workflow runs to category counts + timestamps **inside the script** (repo
   names, branches, logins never leave it); `phrase.mjs` makes the **one** LLM call
   (one Claude call via `scripts/lib/llm.mjs`, which runs the Claude Code CLI headless on the Claude
-  subscription; model = `CLAUDE_MODEL` Actions var, default `claude-sonnet-5-5`; a usage limit is a
+  subscription; model = `CLAUDE_MODEL` Actions var, default `claude-sonnet-5-6`; a usage limit is a
   graceful no-op) producing only a digest line + generic per-category templates — it never
   sees raw data or emits identifiers; `validate.mjs` is a hard gate that **exit-1s on any
   blocklisted name, URL, email, @handle, or number absent from the sanitized totals**, then

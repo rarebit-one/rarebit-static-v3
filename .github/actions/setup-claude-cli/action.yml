@@ -10,7 +10,7 @@ runs:
     - name: Install @anthropic-ai/claude-code (exact pin)
       shell: bash
       env:
-        CLAUDE_CODE_VERSION: "2.1.332"
+        CLAUDE_CODE_VERSION: "2.1.354"
         DISABLE_AUTOUPDATER: "1"
       run: |
         npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"

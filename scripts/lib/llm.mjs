@@ -25,7 +25,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const DEFAULT_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_MODEL = "claude-sonnet-5-6";
 const TIMEOUT_MS = 5 * 60 * 1000;
 
 const JSON_INSTRUCTION =
