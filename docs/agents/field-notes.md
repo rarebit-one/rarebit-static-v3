@@ -13,7 +13,7 @@ Moved verbatim from the old `CLAUDE.md` ("Conventions"); the rules that must hol
   PRs/releases in full, linkable detail; PRIVATE work reduced to anonymized category counts
   **inside the script** (names/logins never leave it, only the `blocklist`). `draft.mjs` makes
   the one LLM call (one Claude call via `scripts/lib/llm.mjs`, which runs the Claude Code CLI headless on the Claude
-  subscription; model = `CLAUDE_MODEL` Actions var, default `claude-sonnet-5-5`; a usage limit is a
+  subscription; model = `CLAUDE_MODEL` Actions var, default `claude-sonnet-5-6`; a usage limit is a
   graceful no-op) grounded only in those facts; it can link back to past
   notes. `validate.mjs` is the **SOLE pre-publish gate** (no human in the loop): it hard-fails
   on any private blocklist identifier, off-allowlist URL, email/@handle, dead internal link, or
