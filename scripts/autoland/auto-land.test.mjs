@@ -20,6 +20,36 @@ const T0 = "2024-01-01T10:00:00Z"; // earlier
 const T1 = "2024-01-01T11:00:00Z"; // later
 const T2 = "2024-01-01T12:00:00Z"; // even later
 
+// --- rollupResult -----------------------------------------------------------
+
+test("rollupResult: CheckRun COMPLETED/SUCCESS => ok", () => {
+  assert.deepEqual(rollupResult(checkRun("ci", "SUCCESS")), { name: "ci", ok: true });
+});
+
+test("rollupResult: CheckRun COMPLETED/NEUTRAL => ok", () => {
+  assert.deepEqual(rollupResult(checkRun("ci", "NEUTRAL")), { name: "ci", ok: true });
+});
+
+test("rollupResult: CheckRun COMPLETED/FAILURE => not ok", () => {
+  assert.deepEqual(rollupResult(checkRun("ci", "FAILURE")), { name: "ci", ok: false });
+});
+
+test("rollupResult: CheckRun IN_PROGRESS => not ok (not completed)", () => {
+  assert.deepEqual(rollupResult({ __typename: "CheckRun", name: "ci", status: "IN_PROGRESS", conclusion: null }), { name: "ci", ok: false });
+});
+
+test("rollupResult: StatusContext SUCCESS => ok", () => {
+  assert.deepEqual(rollupResult(statusContext("review/clear", "SUCCESS")), { name: "review/clear", ok: true });
+});
+
+test("rollupResult: StatusContext PENDING => not ok", () => {
+  assert.deepEqual(rollupResult(statusContext("review/clear", "PENDING")), { name: "review/clear", ok: false });
+});
+
+test("rollupResult: StatusContext FAILURE => not ok", () => {
+  assert.deepEqual(rollupResult(statusContext("review/clear", "FAILURE")), { name: "review/clear", ok: false });
+});
+
 // --- requiredContextsGreen --------------------------------------------------
 
 test("all required contexts green => ok", () => {
