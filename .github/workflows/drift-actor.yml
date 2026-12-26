@@ -4,8 +4,8 @@ name: Drift actor
 # sensors/actors paradigm (docs/architecture/sensors-and-actors.md) this ACTS:
 # it consumes an open `drift` issue filed by the drift sensor (drift-sensor.yml),
 # claims it, RE-GATHERS fresh worktree state (the worktree is the source of truth
-# at run time), runs the UNCHANGED bounded patch sandwich, and opens an
-# `auto-land` PR with the bounded fix.
+# at run time), validates the proposed patch, and opens an `auto-land` PR
+# only for changes to src/data/site.ts.
 #
 #   act (scripts/freshness/act.mjs — claim the oldest open `drift` via the
 #     `in-progress` label, write claim.json) → gather

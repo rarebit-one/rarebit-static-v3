@@ -48,7 +48,7 @@ const STATE = {
 
 // Build a temp working dir laid out like the repo, run validate.mjs with cwd
 // there, and report the resulting (possibly mutated) note + site contents.
-function runValidate(patch, { state = STATE } = {}) {
+function runValidate(patch, { state = STATE, corruptReconstruction } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "freshness-"));
   mkdirSync(join(dir, "src", "content", "field-notes"), { recursive: true });
   mkdirSync(join(dir, "src", "data"), { recursive: true });
@@ -64,7 +64,20 @@ function runValidate(patch, { state = STATE } = {}) {
   if (state !== null) writeFileSync(statePath, JSON.stringify(state));
   if (patch !== null) writeFileSync(patchPath, JSON.stringify(patch));
 
-  const res = spawnSync("node", [VALIDATE, "state.json", "patch.json"], {
+  let validator = VALIDATE;
+  if (corruptReconstruction) {
+    // Valid input always reconstructs cleanly. Simulate a builder regression
+    // in a disposable CLI copy, leaving the guard and its caller intact.
+    validator = join(dir, "validate.mjs");
+    const source = readFileSync(VALIDATE, "utf8");
+    const changed = source.replace(/const newContent = (.+);/, (_, value) =>
+      `const newContent = ${corruptReconstruction(value)};`);
+    assert.notEqual(changed, source, "expected to modify the reconstruction");
+    writeFileSync(validator, changed);
+    cpSync(join(here, "guards.mjs"), join(dir, "guards.mjs"));
+    symlinkSync(join(here, "../../node_modules"), join(dir, "node_modules"), "dir");
+  }
+  const res = spawnSync("node", [validator, "state.json", "patch.json"], {
     cwd: dir,
     encoding: "utf8",
   });
@@ -134,6 +147,22 @@ test("a copyEdit whose find exists is applied verbatim", () => {
 });
 
 const edit = { file: "src/data/site.ts", find: "Humans approve the merge.", replace: "Reviewed PRs auto-land." };
+
+for (const [name, corruptReconstruction, reason] of [
+  ["altered original", (value) => `"!" + ${value}`, /would not preserve the original prose byte-for-byte/],
+  ["extra suffix", (value) => `${value} + "!"`, /appended unexpected content/],
+]) {
+  test(`validator rejects a faulty addendum reconstruction (${name}) before writing`, () => {
+    const { code, stderr, note, site } = runValidate(
+      { addenda: [{ slug: NOTE_SLUG, addendum: "An update." }], copyEdits: [edit] },
+      { corruptReconstruction },
+    );
+    assert.equal(code, 1, stderr);
+    assert.match(stderr, reason);
+    assert.equal(note, ORIGINAL_NOTE);
+    assert.equal(site, ORIGINAL_SITE);
+  });
+}
 
 for (const [name, target] of [
   ["traversal to AGENTS.md", "src/pages/../../AGENTS.md"],
