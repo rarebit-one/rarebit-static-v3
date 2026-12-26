@@ -21,7 +21,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,6 +56,7 @@ function runValidate(patch, { state = STATE } = {}) {
   const sitePath = join(dir, "src", "data", "site.ts");
   cpSync(FIXTURE_NOTE, notePath);
   cpSync(FIXTURE_SITE, sitePath);
+  if (typeof patch === "function") patch = patch(dir);
 
   const statePath = join(dir, "state.json");
   const patchPath = join(dir, "patch.json");
@@ -140,6 +141,81 @@ test("a copyEdit whose find exists is applied verbatim", () => {
   assert.equal(code, 0);
   assert.match(site, /Reviewed PRs auto-land\./);
   assert.ok(!site.includes("Humans approve the merge."), "stale copy must be replaced");
+});
+
+const edit = { file: "src/data/site.ts", find: "Humans approve the merge.", replace: "Reviewed PRs auto-land." };
+
+for (const [name, target] of [
+  ["traversal to AGENTS.md", "src/pages/../../AGENTS.md"],
+  ["absolute path", null],
+  ["another TypeScript file", "src/pages/other.ts"],
+  ["backslashes", "src\\data\\site.ts"],
+  ["URL encoding", "src/data/site%2Ets"],
+  ["normalised alias", "src/data/../data/site.ts"],
+]) {
+  test(`copyEdit rejects ${name} without logging the proposed path`, () => {
+    let file;
+    const { code, stderr, site } = runValidate((dir) => {
+      mkdirSync(join(dir, "src", "pages"));
+      file = target ?? join(dir, edit.file);
+      // Give each target real, editable content so missing files cannot mask a bypass.
+      if (target) cpSync(FIXTURE_SITE, join(dir, target));
+      return { copyEdits: [{ ...edit, file }] };
+    });
+    assert.equal(code, 1);
+    assert.match(stderr, /target must be exactly src\/data\/site\.ts/);
+    assert.ok(!stderr.includes(file));
+    assert.equal(site, ORIGINAL_SITE);
+  });
+}
+
+test("copyEdit rejects a symlink redirecting site.ts", () => {
+  const { code, stderr, site } = runValidate((dir) => {
+    const path = join(dir, edit.file);
+    rmSync(path);
+    cpSync(FIXTURE_SITE, join(dir, "other.ts"));
+    symlinkSync("../../other.ts", path);
+    return { copyEdits: [edit] };
+  });
+  assert.equal(code, 1);
+  assert.match(stderr, /target must be exactly/);
+  assert.equal(site, ORIGINAL_SITE);
+});
+
+for (const [name, replace, reason] of [
+  ["quote breakout into concatenation", 'hi" + process.env.X + "', /enclosing string value/],
+  ["invalid module syntax", "bad \\uXYZ", /valid TypeScript module/],
+  ["backtick", "text`", /inside a string value/],
+  ["template substitution", "${value}", /inside a string value/],
+]) {
+  test(`copyEdit rejects ${name} and rolls back earlier edits`, () => {
+    const { code, stderr, site } = runValidate({
+      copyEdits: [edit, { ...edit, find: edit.replace, replace }],
+    });
+    assert.equal(code, 1);
+    assert.match(stderr, reason);
+    assert.equal(site, ORIGINAL_SITE);
+  });
+}
+
+test("copyEdit rejects code outside a string value", () => {
+  const { code, stderr, site } = runValidate({
+    copyEdits: [{ ...edit, find: "export const", replace: "export let" }],
+  });
+  assert.equal(code, 1);
+  assert.match(stderr, /inside a string value/);
+  assert.equal(site, ORIGINAL_SITE);
+});
+
+test("copyEdit accepts legitimate site.ts copy with escaped quotes only", () => {
+  const replace = 'Reviewed PRs \\"auto-land\\".';
+  const { code, site } = runValidate({ copyEdits: [{ ...edit, replace }] });
+  assert.equal(code, 0);
+  assert.equal(site, ORIGINAL_SITE.replace(edit.find, replace));
+
+  const unescaped = runValidate({ copyEdits: [{ ...edit, replace: 'Reviewed PRs "auto-land".' }] });
+  assert.equal(unescaped.code, 1);
+  assert.equal(unescaped.site, ORIGINAL_SITE);
 });
 
 // --- copyEdit whose find is absent → FAIL -----------------------------------

@@ -21,14 +21,15 @@
 // "/"-relative links to existing pages/notes, github.com/rarebit-one/<public>),
 // and no dead internal links.
 //
-// copyEdits are bounded: `find` must exist verbatim in an allowed target file
-// (src/data/site.ts, src/pages/**, src/content/**); a single replace is applied;
-// the count and per-edit size are capped.
+// copyEdits are bounded to string values in src/data/site.ts. Each verbatim
+// replacement must preserve the enclosing literal and leave the module valid.
 //
 // Inputs:  argv[2] state.json, argv[3] patch.json
 // Effect:  on PASS, edits the working tree in place. Empty patch → no-op (0).
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import ts from "typescript";
 
 const STATE = process.argv[2] ?? "state.json";
 const PATCH = process.argv[3] ?? "patch.json";
@@ -199,11 +200,42 @@ for (const a of addenda) {
 }
 
 // --- COPY EDITS — bounded verbatim find/replace ----------------------------
-function isAllowedTarget(file) {
-  if (file === "src/data/site.ts") return true;
-  if (/^src\/pages\/[\w./-]+\.(astro|md|mdx|html|ts|js)$/.test(file)) return true;
-  if (/^src\/content\/[\w./-]+\.(md|mdx)$/.test(file)) return true;
-  return false;
+const SITE = "src/data/site.ts";
+const root = realpathSync(".");
+const allowedPath = resolve(root, SITE);
+
+function checkTarget(file) {
+  // Require both the exact spelling and the canonical location. A symlink
+  // anywhere below the repository root must not redirect the allowed file.
+  if (file !== SITE || !existsSync(allowedPath) || realpathSync(resolve(root, file)) !== allowedPath) {
+    fail("copyEdit target must be exactly src/data/site.ts with no symlink redirection");
+  }
+}
+
+function parseSite(content) {
+  const source = ts.createSourceFile(SITE, content, ts.ScriptTarget.Latest, true);
+  if (source.parseDiagnostics.length || !ts.isExternalModule(source)) {
+    fail("copyEdit requires a valid TypeScript module");
+  }
+  return source;
+}
+
+// Only edit the interior of a data value, never a property name or code.
+// Compare both delimiters after reparsing, even for a deletion or an edit
+// adjacent to an existing escape sequence.
+function valueAt(source, start, length) {
+  function visit(node) {
+    if (start <= node.getStart(source) || start + length >= node.end) return;
+    if (ts.isStringLiteral(node)) {
+      const parent = node.parent;
+      if (ts.isArrayLiteralExpression(parent) ||
+          ((ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent)) && parent.initializer === node)) {
+        return node;
+      }
+    }
+    return ts.forEachChild(node, visit);
+  }
+  return visit(source);
 }
 
 // A `find` for a log line: truncated to FIND_LOG_LEN chars, then JSON-escaped.
@@ -213,15 +245,13 @@ function quoteForLog(text) {
   return `${JSON.stringify(text.slice(0, FIND_LOG_LEN))}… (truncated; ${text.length} chars)`;
 }
 
-// Accumulate edits per file so multiple edits to one file compose.
-const editsByFile = new Map();
+let source;
 
 for (const e of copyEdits) {
   if (typeof e?.file !== "string" || typeof e?.find !== "string" || typeof e?.replace !== "string") {
     fail("a copyEdit is missing file, find, or replace");
   }
-  if (!isAllowedTarget(e.file)) fail(`copyEdit targets a disallowed file "${e.file}"`);
-  if (!existsSync(e.file)) fail(`copyEdit targets a missing file "${e.file}"`);
+  checkTarget(e.file);
   if (e.find.length === 0) fail(`copyEdit on "${e.file}" has an empty find`);
   if (e.find.length > MAX_FIND_LEN) fail(`copyEdit find on "${e.file}" too long (${e.find.length})`);
   if (e.replace.length > MAX_REPLACE_LEN) fail(`copyEdit replace on "${e.file}" too long (${e.replace.length})`);
@@ -230,8 +260,8 @@ for (const e of copyEdits) {
   // no bad URLs/links).
   gateText(`copyEdit replace on "${e.file}"`, e.replace);
 
-  if (!editsByFile.has(e.file)) editsByFile.set(e.file, readFileSync(e.file, "utf8"));
-  let content = editsByFile.get(e.file);
+  source ??= parseSite(readFileSync(allowedPath, "utf8"));
+  const content = source.text;
 
   // `find` must currently exist verbatim, exactly once we apply a single
   // replace (replace the FIRST occurrence; require it be present).
@@ -242,11 +272,19 @@ for (const e of copyEdits) {
     fail(`copyEdit "find" not present verbatim in "${e.file}" — rejected find: ${quoteForLog(e.find)}`);
   }
 
-  content = content.slice(0, idx) + e.replace + content.slice(idx + e.find.length);
-  editsByFile.set(e.file, content);
+  const before = valueAt(source, idx, e.find.length);
+  if (!before || e.replace.includes("`") || e.replace.includes("${")) {
+    fail("copyEdit must stay inside a string value");
+  }
+
+  source = parseSite(content.slice(0, idx) + e.replace + content.slice(idx + e.find.length));
+  const after = valueAt(source, idx, e.replace.length);
+  if (!after || after.getStart() !== before.getStart() || after.end !== before.end + e.replace.length - e.find.length) {
+    fail("copyEdit must preserve the enclosing string value");
+  }
 }
 
-for (const [file, content] of editsByFile) writes.push({ path: file, content });
+if (source) writes.push({ path: SITE, content: source.text });
 
 // --- ON PASS — apply all edits (all-or-nothing) ----------------------------
 for (const w of writes) writeFileSync(w.path, w.content);

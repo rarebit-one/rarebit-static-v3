@@ -15,7 +15,7 @@ name: Drift actor
 #     for drifted notes) → validate (scripts/freshness/validate.mjs — the gate,
 #     REUSED VERBATIM: applies the patch ONLY if every check passes and ENFORCES
 #     byte-for-byte preservation of original note prose).
-#   If validate changed the working tree, open an `auto-land` PR whose body says
+#   If validate changed src/data/site.ts, open an `auto-land` PR whose body says
 #   `Closes #<n>` — so the drift issue closes when the PR MERGES (same as
 #   field-notes closes its seed on publish). On a NO-OP / empty sweep, the claim
 #   is RELEASED (in-progress removed) so a later run retries — the queue self-heals.
@@ -109,6 +109,7 @@ jobs:
             echo "patch.json absent (secrets not yet wired, or a Claude usage limit) — nothing to validate."
             exit 0
           fi
+          npm ci --ignore-scripts # TypeScript parser for the gate
           node scripts/freshness/validate.mjs state.json patch.json
 
       # Diagnostics (#610): when gather/draft/validate fails, keep the scratch
@@ -138,10 +139,8 @@ jobs:
             issue="$(node -e 'try{const c=require("./claim.json");process.stdout.write(String(c.issue??""))}catch{process.stdout.write("")}')"
           fi
 
-          # Scratch artifacts (claim/state/patch json, pr-opened.flag) are
-          # gitignored, so a clean porcelain here means validate applied no real
-          # source edits.
-          if [ -z "$(git status --porcelain)" ]; then
+          # Only site copy is eligible for publication, even on a mixed patch.
+          if [ -z "$(git status --porcelain -- src/data/site.ts)" ]; then
             echo "No drift to fix — nothing to open. Claim released by the final step."
             echo "outcome=no-drift" >> "$GITHUB_OUTPUT"
             exit 0
@@ -153,19 +152,14 @@ jobs:
           fi
           # Append the run id so a same-day re-run can't collide on the branch (#55).
           BRANCH="freshness/$(date +%Y-%m-%d)-${GITHUB_RUN_ID}"
-          # Scratch artifacts are gitignored, so -A only stages the real source edits.
-          # Staging is used only to enumerate the changed paths (adds, edits and
-          # deletions; --no-renames so a rename is a delete + add) — nothing is
-          # committed locally.
-          git add -A
-          mapfile -d '' changed < <(git diff --cached --no-renames --name-only -z)
+          git add -- src/data/site.ts
           # Create the branch + commit through the API rather than `git commit`.
           # `main` requires signed commits and a runner has no key, so a git-made
           # commit leaves the PR permanently `blocked` with every required check
           # GREEN (#384). GraphQL createCommitOnBranch is the only API that signs.
           # Commits as AUTOLAND_PAT's user, so CI + review/clear still trigger.
           node scripts/lib/publish-commit.mjs \
-            "$BRANCH" "$(git rev-parse HEAD)" "Site freshness: weekly drift sweep" "${changed[@]}"
+            "$BRANCH" "$(git rev-parse HEAD)" "Site freshness: weekly drift sweep" src/data/site.ts
           # Ensure the `auto-land` label exists so `gh pr create --label` can't fail
           # the run if the label was never bootstrapped (enable.sh) (#55).
           gh label create auto-land --color "0E8A16" --description "Opt this PR into gated auto-merge once green + review-clear" --force || true
@@ -197,7 +191,7 @@ jobs:
           fi
           pr_url="$(gh pr create \
             --title "Site freshness: weekly drift sweep" \
-            --body "Automated weekly drift sweep, consumed from an open \`drift\` issue. Bounded copy edits to stale static claims, and append-only addenda on drifted field notes (original prose preserved byte-for-byte by \`scripts/freshness/validate.mjs\`). Opened for auto-land review.${hold_line}${close_line}" \
+            --body "Automated weekly drift sweep, consumed from an open \`drift\` issue. Bounded copy edits to stale static claims in \`src/data/site.ts\`. Opened for auto-land review.${hold_line}${close_line}" \
             --label auto-land "${hold_args[@]}" \
             --head "$BRANCH")"
           echo "outcome=pr" >> "$GITHUB_OUTPUT"
