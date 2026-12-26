@@ -80,8 +80,8 @@ const body = [
   "runs `scripts/freshness/draft.mjs` (one Claude call — a bounded patch: copyEdits",
   "for stale static copy + APPEND-ONLY addenda for drifted notes) then",
   "`scripts/freshness/validate.mjs` (the gate — byte-for-byte preservation of",
-  "original note prose), and opens an `auto-land` PR. This issue closes when that",
-  "PR merges; if there is no genuine drift, the sweep no-ops and the issue is",
+  "original note prose). Only changes to `src/data/site.ts` open an `auto-land` PR.",
+  "Addenda stay local. The issue closes on merge. Without a PR the claim is",
   "released for a later retry.",
 ].join("\n");
 

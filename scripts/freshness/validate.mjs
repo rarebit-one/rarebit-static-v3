@@ -30,6 +30,7 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
+import { addendumError, preservesLiteral } from "./guards.mjs";
 
 const STATE = process.argv[2] ?? "state.json";
 const PATCH = process.argv[3] ?? "patch.json";
@@ -184,17 +185,8 @@ for (const a of addenda) {
   const heading = `## Update (${today})`;
   const newContent = `${original}\n\n${heading}\n\n${addendum}\n`;
 
-  // THE LOCK: the original must be an exact byte-for-byte prefix of the result.
-  // (Any reconstruction that rewrote or reordered existing prose breaks this.)
-  if (!newContent.startsWith(original)) {
-    fail(`addendum for "${a.slug}" would not preserve the original prose byte-for-byte`);
-  }
-  // Belt-and-suspenders: confirm the tail is exactly what we intended to append,
-  // so a future refactor of the template can't silently weaken the invariant.
-  const appended = newContent.slice(original.length);
-  if (appended !== `\n\n${heading}\n\n${addendum}\n`) {
-    fail(`addendum for "${a.slug}" appended unexpected content`);
-  }
+  const error = addendumError(original, newContent, heading, addendum);
+  if (error) fail(`addendum for "${a.slug}" ${error}`);
 
   writes.push({ path, content: newContent });
 }
@@ -207,8 +199,10 @@ const allowedPath = resolve(root, SITE);
 function checkTarget(file) {
   // Require both the exact spelling and the canonical location. A symlink
   // anywhere below the repository root must not redirect the allowed file.
-  if (file !== SITE || !existsSync(allowedPath) || realpathSync(resolve(root, file)) !== allowedPath) {
-    fail("copyEdit target must be exactly src/data/site.ts with no symlink redirection");
+  if (file !== SITE) fail("copyEdit target must be exactly src/data/site.ts");
+  if (!existsSync(allowedPath)) fail("copyEdit target src/data/site.ts must exist");
+  if (realpathSync(resolve(root, file)) !== allowedPath) {
+    fail("copyEdit target src/data/site.ts must not be redirected by a symlink");
   }
 }
 
@@ -279,7 +273,7 @@ for (const e of copyEdits) {
 
   source = parseSite(content.slice(0, idx) + e.replace + content.slice(idx + e.find.length));
   const after = valueAt(source, idx, e.replace.length);
-  if (!after || after.getStart() !== before.getStart() || after.end !== before.end + e.replace.length - e.find.length) {
+  if (!preservesLiteral(before, after, e.replace.length - e.find.length)) {
     fail("copyEdit must preserve the enclosing string value");
   }
 }
