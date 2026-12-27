@@ -5,7 +5,8 @@
 //   - has label `auto-land`
 //   - NOT draft
 //   - NOT label `hold` and NOT label `no-auto-land`
-//   - no `STOP` comment from an OWNER/MEMBER/COLLABORATOR after the latest commit
+//   - no trusted `STOP` comment in force (cleared only by a trusted `/land` comment
+//     posted strictly after the STOP; commit dates are NOT used)
 //   - mergeable == "MERGEABLE"
 //   - the latest pull_request_target run of review-verdict.yml for the head SHA
 //     succeeded (a commit status alone is forgeable by any workflow token)
@@ -22,6 +23,7 @@
 // something under it — a degraded run must never read as a clean success.
 
 import { readVerdict } from "./codex-state.mjs";
+import { requiredContextsGreen, hasTrustedStop } from "./auto-land-logic.mjs";
 import { appendFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -32,9 +34,6 @@ const DEGRADED = (AUTOLAND_TOKEN_MODE || "").startsWith("GITHUB_TOKEN");
 // GITHUB_REPOSITORY ("owner/repo") is always set by Actions on every event type,
 // including `schedule` where github.event.repository is absent. Prefer it.
 const REPO_SLUG = process.env.GITHUB_REPOSITORY || `${process.env.OWNER}/${process.env.REPO}`;
-
-const REQUIRED_CONTEXTS = ["Type-check & build", "Link check", "review/clear"];
-const TRUSTED_ASSOC = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 function gh(args, { token = GH_TOKEN } = {}) {
   return execFileSync("gh", args, {
@@ -60,40 +59,6 @@ function summary(msg) {
   } catch {
     /* the summary is best-effort; never fail a sweep over it */
   }
-}
-
-// --- rollup evaluation -----------------------------------------------------
-
-// statusCheckRollup entries are a union of CheckRun and StatusContext shapes.
-// Normalize each to { name, ok } where ok means "succeeded".
-function rollupResult(node) {
-  // CheckRun: has __typename "CheckRun", status, conclusion, name
-  if (node.__typename === "CheckRun" || node.status !== undefined) {
-    const name = node.name;
-    const completed = node.status === "COMPLETED";
-    const conclusion = (node.conclusion || "").toUpperCase();
-    return { name, ok: completed && (conclusion === "SUCCESS" || conclusion === "NEUTRAL") };
-  }
-  // StatusContext: has context, state
-  const name = node.context;
-  const state = (node.state || "").toUpperCase();
-  return { name, ok: state === "SUCCESS" };
-}
-
-function requiredContextsGreen(rollup) {
-  const byName = new Map();
-  for (const node of rollup || []) {
-    const { name, ok } = rollupResult(node);
-    if (!name) continue;
-    // If a context appears multiple times (re-runs), the latest GraphQL entry
-    // wins; gh returns the current set, so last-write is fine.
-    byName.set(name, ok);
-  }
-  const missing = [];
-  for (const ctx of REQUIRED_CONTEXTS) {
-    if (byName.get(ctx) !== true) missing.push(ctx);
-  }
-  return { ok: missing.length === 0, missing };
 }
 
 // --- trusted verdict run ---------------------------------------------------
@@ -128,11 +93,12 @@ function trustedVerdict(headSha) {
 
 // --- STOP comment check ----------------------------------------------------
 
-function hasTrustedStop(pr) {
-  // A STOP comment from a trusted author after the latest commit halts landing.
-  // We compare timestamps: any qualifying comment newer than the last commit.
+function hasTrustedStopForPr(pr) {
+  // A trusted STOP comment halts landing.
+  // Cleared only by a trusted /land comment posted strictly after the STOP.
+  // Commit dates are NOT used (author-controlled; vulnerable to future-dating
+  // and clock skew). See auto-land-logic.mjs for the full semantics.
   let comments = [];
-  let commits = [];
   try {
     const data = ghJson([
       "pr",
@@ -141,28 +107,15 @@ function hasTrustedStop(pr) {
       "--repo",
       REPO_SLUG,
       "--json",
-      "comments,commits",
+      "comments",
     ]);
     comments = data.comments || [];
-    commits = data.commits || [];
   } catch (err) {
     // If we can't determine, be safe: treat as a stop (don't land).
-    log(`#${pr.number}: could not load comments/commits (${err.message}); treating as STOP.`);
+    log(`#${pr.number}: could not load comments (${err.message}); treating as STOP.`);
     return true;
   }
-  const lastCommitAt = commits
-    .map((c) => new Date(c.committedDate || c.authoredDate || 0).getTime())
-    .reduce((a, b) => Math.max(a, b), 0);
-
-  for (const c of comments) {
-    const body = (c.body || "").trim();
-    if (!/\bSTOP\b/.test(body)) continue;
-    const assoc = (c.authorAssociation || "").toUpperCase();
-    if (!TRUSTED_ASSOC.has(assoc)) continue;
-    const at = new Date(c.createdAt || 0).getTime();
-    if (at >= lastCommitAt) return true;
-  }
-  return false;
+  return hasTrustedStop(comments);
 }
 
 // --- main ------------------------------------------------------------------
@@ -252,8 +205,8 @@ for (const pr of prs) {
     continue;
   }
 
-  if (hasTrustedStop(pr)) {
-    log(`${tag}: skip — trusted STOP comment after latest commit.`);
+  if (hasTrustedStopForPr(pr)) {
+    log(`${tag}: skip — trusted STOP comment is in force.`);
     continue;
   }
 

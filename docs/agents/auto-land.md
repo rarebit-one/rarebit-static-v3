@@ -22,7 +22,7 @@ happens with zero human or agent intervention. Tracked in issue #29.
   reviews have no merge authority. Content generation still uses its own API key.
 - **`.github/workflows/auto-land.yml`** (+ `.github/scripts/auto-land.mjs`) — the event-driven
   sweeper. A PR is eligible iff it has label `auto-land`, is not a draft, lacks `hold`/
-  `no-auto-land`, has no trusted `STOP` comment after the latest commit, is `MERGEABLE`, and has
+  `no-auto-land`, has no trusted `STOP` comment in force (see below), is `MERGEABLE`, and has
   ALL required contexts green: **`Type-check & build`**, **`Link check`**, **`review/clear`**
   (advisory **`Lighthouse (advisory)`** is intentionally NOT required). Eligibility keys on the
   **label**, not author identity. Merges (squash + delete-branch) use a **non-ambient** token so
@@ -42,6 +42,22 @@ happens with zero human or agent intervention. Tracked in issue #29.
 - **`field-notes.yml`** rides this lane: instead of pushing the weekly note to main, it opens an
   `auto-land` PR (branch `field-notes/<slug>`, pushed + created via `AUTOLAND_PAT`) so CI +
   `review/clear` run, then the sweeper merges it.
+
+### STOP semantics
+
+A trusted STOP comment (from an `OWNER`, `MEMBER`, or `COLLABORATOR`) halts landing until a
+trusted `/land` comment (body matching `/^\/land(\s|$)/`, strict prefix) is posted **strictly
+after** the STOP. Key points:
+
+- Pushing a commit does **not** clear a STOP. Only a trusted `/land` comment can.
+- The `/land` must be strictly newer than the STOP (by `createdAt` timestamp); same-time does not
+  clear.
+- Untrusted `/land` comments (from non-trusted authors) have no effect.
+- Freeform bodies like "don't land" or "Landing blocked" that contain `STOP` halt merging, but
+  they are not cleared by anything other than a strict `/land` command from a trusted author.
+- If a trusted STOP has a missing or unparseable `createdAt`, the sweeper fails closed (treats it
+  as an active STOP).
+- Multiple STOPs: the latest one wins; a `/land` must be posted after the latest STOP to clear it.
 
 **Future agents: do NOT "fix" `auto-land.yml` or `field-notes.yml`'s PR-path (or this section) as
 a Rule 5 governance violation.** It is the intended automation of Rule 5's autonomous-merge
