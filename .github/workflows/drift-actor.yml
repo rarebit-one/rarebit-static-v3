@@ -4,8 +4,8 @@ name: Drift actor
 # sensors/actors paradigm (docs/architecture/sensors-and-actors.md) this ACTS:
 # it consumes an open `drift` issue filed by the drift sensor (drift-sensor.yml),
 # claims it, RE-GATHERS fresh worktree state (the worktree is the source of truth
-# at run time), runs the UNCHANGED bounded patch sandwich, and opens an
-# `auto-land` PR with the bounded fix.
+# at run time), validates the proposed patch, and opens an `auto-land` PR
+# only for changes to src/data/site.ts.
 #
 #   act (scripts/freshness/act.mjs — claim the oldest open `drift` via the
 #     `in-progress` label, write claim.json) → gather
@@ -13,9 +13,9 @@ name: Drift actor
 #     (scripts/freshness/draft.mjs — one Claude call, model = CLAUDE_MODEL
 #     var: copyEdits for stale static copy + APPEND-ONLY addenda
 #     for drifted notes) → validate (scripts/freshness/validate.mjs — the gate,
-#     REUSED VERBATIM: applies the patch ONLY if every check passes and ENFORCES
-#     byte-for-byte preservation of original note prose).
-#   If validate changed the working tree, open an `auto-land` PR whose body says
+#     applies the patch ONLY if every check passes and ENFORCES
+#     byte-for-byte preservation of original note prose). Addenda stay local to the run.
+#   If validate changed src/data/site.ts, open an `auto-land` PR whose body says
 #   `Closes #<n>` — so the drift issue closes when the PR MERGES (same as
 #   field-notes closes its seed on publish). On a NO-OP / empty sweep, the claim
 #   is RELEASED (in-progress removed) so a later run retries — the queue self-heals.
@@ -109,6 +109,7 @@ jobs:
             echo "patch.json absent (secrets not yet wired, or a Claude usage limit) — nothing to validate."
             exit 0
           fi
+          npm ci --ignore-scripts # TypeScript parser for the gate
           node scripts/freshness/validate.mjs state.json patch.json
 
       # Diagnostics (#610): when gather/draft/validate fails, keep the scratch
@@ -127,7 +128,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Open an auto-land PR (if the sweep changed anything)
+      - name: Open an auto-land PR (if site copy changed)
         id: open_pr
         env:
           GH_TOKEN: ${{ secrets.AUTOLAND_PAT }}
@@ -138,12 +139,13 @@ jobs:
             issue="$(node -e 'try{const c=require("./claim.json");process.stdout.write(String(c.issue??""))}catch{process.stdout.write("")}')"
           fi
 
-          # Scratch artifacts (claim/state/patch json, pr-opened.flag) are
-          # gitignored, so a clean porcelain here means validate applied no real
-          # source edits.
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "No drift to fix — nothing to open. Claim released by the final step."
-            echo "outcome=no-drift" >> "$GITHUB_OUTPUT"
+          # Only site copy is eligible for publication, even on a mixed patch.
+          if [ -n "$(git status --porcelain -- src/content/field-notes src/content/notes)" ]; then
+            echo "excluded=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -z "$(git status --porcelain -- src/data/site.ts)" ]; then
+            echo "No site copy changes to publish. Claim released by the final step."
+            echo "outcome=no-site-change" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ -z "$GH_TOKEN" ]; then
@@ -153,19 +155,14 @@ jobs:
           fi
           # Append the run id so a same-day re-run can't collide on the branch (#55).
           BRANCH="freshness/$(date +%Y-%m-%d)-${GITHUB_RUN_ID}"
-          # Scratch artifacts are gitignored, so -A only stages the real source edits.
-          # Staging is used only to enumerate the changed paths (adds, edits and
-          # deletions; --no-renames so a rename is a delete + add) — nothing is
-          # committed locally.
-          git add -A
-          mapfile -d '' changed < <(git diff --cached --no-renames --name-only -z)
+          git add -- src/data/site.ts
           # Create the branch + commit through the API rather than `git commit`.
           # `main` requires signed commits and a runner has no key, so a git-made
           # commit leaves the PR permanently `blocked` with every required check
           # GREEN (#384). GraphQL createCommitOnBranch is the only API that signs.
           # Commits as AUTOLAND_PAT's user, so CI + review/clear still trigger.
           node scripts/lib/publish-commit.mjs \
-            "$BRANCH" "$(git rev-parse HEAD)" "Site freshness: weekly drift sweep" "${changed[@]}"
+            "$BRANCH" "$(git rev-parse HEAD)" "Site freshness: weekly drift sweep" src/data/site.ts
           # Ensure the `auto-land` label exists so `gh pr create --label` can't fail
           # the run if the label was never bootstrapped (enable.sh) (#55).
           gh label create auto-land --color "0E8A16" --description "Opt this PR into gated auto-merge once green + review-clear" --force || true
@@ -197,7 +194,7 @@ jobs:
           fi
           pr_url="$(gh pr create \
             --title "Site freshness: weekly drift sweep" \
-            --body "Automated weekly drift sweep, consumed from an open \`drift\` issue. Bounded copy edits to stale static claims, and append-only addenda on drifted field notes (original prose preserved byte-for-byte by \`scripts/freshness/validate.mjs\`). Opened for auto-land review.${hold_line}${close_line}" \
+            --body "Automated weekly drift sweep, consumed from an open \`drift\` issue. Bounded copy edits to stale static claims in \`src/data/site.ts\`. Opened for auto-land review.${hold_line}${close_line}" \
             --label auto-land "${hold_args[@]}" \
             --head "$BRANCH")"
           echo "outcome=pr" >> "$GITHUB_OUTPUT"
@@ -238,15 +235,21 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           OUTCOME: ${{ steps.open_pr.outputs.outcome }}
           PR_URL: ${{ steps.open_pr.outputs.pr_url }}
+          EXCLUDED: ${{ steps.open_pr.outputs.excluded }}
         run: |
           if [ "$JOB_STATUS" != "success" ]; then
             msg="drift actor failed"
           elif [ "$OUTCOME" = "pr" ]; then
-            msg="drift fixed: $PR_URL"
+            msg="site copy PR: $PR_URL"
           elif [ "$OUTCOME" = "unwired" ]; then
             msg="drift found but AUTOLAND_PAT unset; PR not opened"
+          elif [ "$EXCLUDED" = "true" ]; then
+            msg="no site copy changes to publish"
           else
             msg="no drift to fix"
+          fi
+          if [ "$EXCLUDED" = "true" ]; then
+            msg="$msg — field-note addenda excluded from publication"
           fi
           echo "### $msg" >> "$GITHUB_STEP_SUMMARY"
 

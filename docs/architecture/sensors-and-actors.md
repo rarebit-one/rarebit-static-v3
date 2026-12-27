@@ -127,7 +127,7 @@ query the *open* set, so the label needs no cleanup once closed.
 | voice-sensor (`scripts/voice/sense.mjs`) | **sensor** | frontier-lab signal → one deduped `voice-proposal` issue (#56) |
 | voice-actor (`scripts/voice/act.mjs`) | **actor** | claims a `voice-proposal` → existing draft + bounded-diff gate → `auto-land` PR (#56) |
 | drift-sensor (`scripts/freshness/sense.mjs`) | **sensor** | worktree capability signals → one deduped `drift` issue (#56) |
-| drift-actor (`scripts/freshness/act.mjs`) | **actor** | claims a `drift` → re-gather + existing draft + byte-for-byte gate → `auto-land` PR (#56) |
+| drift-actor (`scripts/freshness/act.mjs`) | **actor** | claims a `drift` → re-gather, draft and validate → `auto-land` PR for `src/data/site.ts` only (#56) |
 | auto-land + review-verdict | **shared effect / quality rail** | the common landing + review lane all actors funnel through |
 
 ## What was built (#56)
@@ -154,13 +154,15 @@ now exist:
   (`scripts/freshness/sense.mjs`, `drift-sensor.yml`) reads the worktree's
   capability signals and emits ONE deduped `drift` issue. The actor
   (`scripts/freshness/act.mjs`, `drift-actor.yml`) claims it, re-gathers fresh
-  worktree state, runs the UNCHANGED `draft.mjs` + the byte-for-byte `validate.mjs`,
-  and opens an `auto-land` PR that `Closes` the issue on merge; a no-op releases
-  the claim.
+  worktree state and runs `draft.mjs` and `validate.mjs`. Only string value edits
+  to `src/data/site.ts` that preserve the enclosing literal and module syntax
+  can open an `auto-land` PR. Append-only note updates stay local to the run
+  and the summary reports their exclusion. Merge closes the issue. Without a
+  PR the workflow releases the claim.
 
-Each split's gate is **reused verbatim** — the validators remain the sole
-pre-publish gates, the trust boundary holds (sensors gate before they emit; the
-voice/drift sensors carry only public, non-identifier signal), and farm-feed
-stays a bucket, never an issue (boundary #1). The new labels (`voice-proposal`,
+The validators remain the sole pre-publish gates. Sensors check their output
+before they emit it. The voice and drift sensors carry only public signals
+without identifiers. Farm-feed stays a bucket, never an issue (boundary #1).
+The new labels (`voice-proposal`,
 `drift`, `in-progress`) are documented in `scripts/autoland/enable.sh` and
 `ensureLabel`d at runtime so a missing label never errors.
